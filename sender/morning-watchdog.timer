@@ -1,0 +1,9 @@
+[Unit]
+Description=Ранкова мотивація — сторож розсилки, щогодини
+
+[Timer]
+# О :50 кожної години — між запусками самої розсилки
+OnCalendar=*-*-* *:50:00
+
+[Install]
+WantedBy=timers.target
