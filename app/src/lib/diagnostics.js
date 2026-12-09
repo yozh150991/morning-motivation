@@ -22,6 +22,7 @@ import { sb } from './supabase.js'
 
 const EPOCH_KEY = 'mm_epoch'
 const SNAP_KEY = 'mm_diag'
+const UNLOCK_KEY = 'mm_unlock' // ключ із pin.js: зникає разом зі сховищем
 
 let openRecorded = false
 
@@ -178,9 +179,13 @@ export async function recordOpen(hasPin) {
   if (openRecorded) return
   openRecorded = true
   if (readEpoch()) return
+  // Мітки епохи немає. Стирання — лише якщо зникло й розблокування PIN
+  // (mm_unlock): справжнє очищення сайту прибирає все разом. Якщо mm_unlock
+  // на місці, це просто перший запуск версії з діагностикою — не подія.
+  const wiped = hasPin && !safeGet(UNLOCK_KEY)
   const before = await collectDiagnostics()
   startEpoch()
-  if (hasPin) {
+  if (wiped) {
     await logEvent('storage_reset', {
       persisted: before.persisted,
       displayMode: before.displayMode,
