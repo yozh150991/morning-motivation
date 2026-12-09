@@ -129,6 +129,19 @@ async function dropSubscription(endpoint) {
   )
 }
 
+// Запис у журнал діагностики (device_events). Помилки ігноруємо.
+async function logEvent(kind, details = {}) {
+  try {
+    await fetch(`${SUPABASE_URL}/rest/v1/device_events`, {
+      method: 'POST',
+      headers: { ...sbHeaders(), Prefer: 'return=minimal' },
+      body: JSON.stringify({ kind, details: { ...details, ua: self.navigator.userAgent.slice(0, 250) } }),
+    })
+  } catch {
+    // журнал допоміжний
+  }
+}
+
 self.addEventListener('pushsubscriptionchange', (event) => {
   event.waitUntil(
     (async () => {
@@ -140,8 +153,10 @@ self.addEventListener('pushsubscriptionchange', (event) => {
         await saveSubscription(sub)
         const old = event.oldSubscription?.endpoint
         if (old && old !== sub.endpoint) await dropSubscription(old)
-      } catch {
+        await logEvent('sw_resubscribed')
+      } catch (e) {
         // Якщо не вдалося — наступне відкриття застосунку відновить підписку
+        await logEvent('sw_resubscribe_failed', { error: String(e?.message || e).slice(0, 200) })
       }
     })()
   )

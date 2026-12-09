@@ -10,6 +10,7 @@ import {
   isStandalone,
 } from '../lib/push.js'
 import { sha256, rememberUnlock } from '../lib/pin.js'
+import Diagnostics from './Diagnostics.jsx'
 
 const STATE_LABEL = {
   on: 'Увімкнено на цьому пристрої',
@@ -183,10 +184,13 @@ export default function Settings({ settings, onSettingsChanged, showToast }) {
         </form>
       </section>
 
+      <Diagnostics showToast={showToast} />
+
       <section className="card">
         <h2>Як це працює</h2>
         <p className="muted">
-          Щодня о 8:00 (за Варшавою) приходить сповіщення з 2–3 цитатами. Цитати обираються
+          Двічі на день — о 10:00 і о 20:00 за Варшавою — приходить сповіщення з цитатою. Поки
+          не натиснеш «Прочитано», воно нагадує про себе кожні 15 хвилин. Цитати обираються
           випадково без повторів, поки не використається весь пул — тоді цикл починається
           заново. Музика вмикається однією кнопкою на екрані «Сьогодні».
         </p>

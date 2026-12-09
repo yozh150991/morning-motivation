@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { loadSettings } from './lib/supabase.js'
 import { ensureSubscription } from './lib/push.js'
 import { isUnlocked } from './lib/pin.js'
+import { recordOpen, recordStateIfChanged } from './lib/diagnostics.js'
 import PinGate from './components/PinGate.jsx'
 import Today from './components/Today.jsx'
 import Quotes from './components/Quotes.jsx'
@@ -48,11 +49,25 @@ export default function App() {
 
   // Тихо перевіряємо підписку при кожному відкритті застосунку
   // і при поверненні з фону — так зникла підписка відновлюється сама.
+  // Перший запуск чекає налаштувань: щоб відрізнити стирання сховища
+  // від найпершого встановлення, треба знати, чи PIN уже існує.
+  const startupDone = useRef(false)
+  useEffect(() => {
+    if (!settings || startupDone.current) return
+    startupDone.current = true
+    ;(async () => {
+      await recordOpen(Boolean(settings.pin_hash))
+      await ensureSubscription()
+      await recordStateIfChanged()
+    })().catch(() => {})
+  }, [settings])
+
   useEffect(() => {
     const check = () => {
-      if (document.visibilityState === 'visible') ensureSubscription().catch(() => {})
+      if (document.visibilityState === 'visible' && startupDone.current) {
+        ensureSubscription().catch(() => {})
+      }
     }
-    check()
     document.addEventListener('visibilitychange', check)
     return () => document.removeEventListener('visibilitychange', check)
   }, [])

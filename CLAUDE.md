@@ -36,14 +36,17 @@ app/
   src/lib/push.js           enablePush/disablePush/subscriptionState/showLocalTest, isIOS/isStandalone
   src/lib/pin.js            sha256, remember/forget unlock (localStorage 'mm_unlock')
   src/lib/dates.js          todayWarsaw(), формат дат uk-UA
+  src/lib/diagnostics.js    стан сховища/підписки, «епоха» сховища (mm_epoch), журнал device_events
   src/components/
     PinGate.jsx             перший запуск = створення PIN; далі — розблокування
     Today.jsx               добірка дня, банер увімкнення push, iOS-підказка
     HorizonPlayer.jsx       ФІРМОВИЙ ЕЛЕМЕНТ: сонце = кнопка Play, рухається лінією обрію як прогрес
     Quotes.jsx              додавання (одиночне + «Додати списком» через порожній рядок), редагування, видалення, лічильник
     History.jsx             архів добірок (останні 60 днів)
-    Settings.jsx            push on/off + тест, завантаження/заміна треку, зміна PIN, довідка
-supabase/schema.sql         таблиці + RLS (anon = повний доступ) + бакет music
+    Settings.jsx            push on/off + тест, завантаження/заміна треку, зміна PIN, діагностика, довідка
+    Diagnostics.jsx         картка «Діагностика»: постійне сховище, режим запуску, браузер, підписка, останні події
+supabase/schema.sql         таблиці + RLS (anon = повний доступ; device_events — лише insert/select) + бакет music
+supabase/migration_device_events.sql  журнал діагностики (вже застосовано в проєкті Motivation)
 sender/
   send_morning.py           уся серверна логіка (див. «Ключові потоки»)
   requirements.txt          pywebpush, requests
@@ -57,6 +60,7 @@ sender/
 - `quotes(id uuid PK, text, author null, used bool, created_at)` — `used` = «вже випадала в поточному циклі». **Прапорець `used` пише лише sender**; фронт його тільки читає (лічильник, чіп «чекає своєї черги»).
 - `daily_selections(day date PK, quotes jsonb, created_at)` — `quotes` = масив `[{"text","author"}]`. Читають `Today.jsx` і `History.jsx`.
 - `push_subscriptions(endpoint text PK, p256dh, auth, user_agent, created_at)` — по рядку на пристрій. Новий отримувач = сам відкрив застосунок і натиснув «Увімкнути» (коду не треба).
+- `device_events(id, created_at, kind, epoch, details jsonb)` — журнал діагностики, лише додавання. `kind`: `storage_reset` (нема мітки `mm_epoch`, хоча PIN існує — сховище стерто або інший браузер), `resubscribed` / `resubscribe_failed` (`ensureSubscription()`), `state` (змінився знімок: persisted, displayMode, browser, permission, subscribed), `sw_resubscribed` / `sw_resubscribe_failed` (`sw.js`).
 - `app_settings(key PK, value)` — ключі: `pin_hash` (sha256 hex), `track_version` (Date.now() як рядок).
 - Storage: публічний бакет `music`, один файл `track.mp3` (імʼя в `config.js::TRACK_FILE`).
 
@@ -68,6 +72,8 @@ sender/
 `{"title", "date", "quotes":[{"text","author"}]}` або `{"title","body"}`. Змінюєш payload — онови **обидва** файли синхронно.
 
 **Трек**: Settings → upload з `upsert:true` у `music/track.mp3` → `app_settings.track_version = Date.now()` → URL будується як `...track.mp3?v=<version>` (ламає кеш). SW кешує музику CacheFirst у кеш `music` (maxEntries: 2).
+
+**Старт застосунку** (`App.jsx`, після завантаження налаштувань): `recordOpen(hasPin)` → `ensureSubscription()` → `recordStateIfChanged()`. Порядок важливий: `recordOpen` фіксує стан ДО відновлення підписки. Події пишуться лише за змін, не при кожному відкритті.
 
 **PIN**: клієнтський замок, не шифрування (anon-ключ видимий у бандлі — користувач це знає і прийняв). Хеш у `app_settings.pin_hash`; розблокування запамʼятовується в localStorage `mm_unlock`.
 
@@ -84,7 +90,7 @@ sender/
 1. **Ніколи не комітити** `sender/.env`, service_role ключ чи приватний VAPID (у `.gitignore`; anon-ключ і публічний VAPID — можна, вони і так публічні).
 2. Змінюючи push payload, схему `daily_selections.quotes` або імʼя `TRACK_FILE` — оновлюй **усі** місця, що їх читають (перелічені вище), в одному коміті.
 3. Після будь-яких змін у `app/` — прогнати `npm run build` (SW збирається окремим кроком і ловить свої помилки).
-4. Дані живуть лише в Supabase. У localStorage — тільки `mm_unlock`. Не додавай браузерних сховищ для контенту.
+4. Дані живуть лише в Supabase. У localStorage — тільки службові мітки: `mm_unlock` (PIN), `mm_epoch` (епоха сховища), `mm_diag` (останній записаний стан). Не додавай браузерних сховищ для контенту.
 5. Не чіпай дизайн-систему без запиту: палітра «небо перед світанком» (`--ink-sky #14182E`, `--sky-2 #232849`, `--mist-violet #3A2E55`, `--horizon #F4A259`, `--ray #F7D488`, `--mist #AEB4D6`, `--paper #F3EFE6`), шрифти Cormorant (цитати) + Golos Text (UI), фірмовий елемент — сонце-Play на лінії обрію.
 6. Усі тексти інтерфейсу та повідомлень — українською.
 7. Час — завжди `Europe/Warsaw` (фронт: `todayWarsaw()`, sender: `ZoneInfo`).

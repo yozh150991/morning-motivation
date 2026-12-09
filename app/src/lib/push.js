@@ -1,5 +1,6 @@
 import { sb } from './supabase.js'
 import { VAPID_PUBLIC_KEY } from '../config.js'
+import { logEvent } from './diagnostics.js'
 
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
@@ -110,11 +111,15 @@ export async function ensureSubscription() {
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
       })
+      await saveSubscription(sub)
+      await logEvent('resubscribed')
+      return 'on'
     }
 
     await saveSubscription(sub)
     return 'on'
-  } catch {
+  } catch (e) {
+    await logEvent('resubscribe_failed', { error: String(e?.message || e).slice(0, 200) })
     return 'off'
   }
 }

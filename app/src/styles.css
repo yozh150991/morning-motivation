@@ -541,3 +541,79 @@ code {
   padding: 10px 0;
   margin: 0;
 }
+
+/* ── Діагностика (Налаштування) ────────────────────────────── */
+.kv {
+  margin: 0 0 4px;
+}
+
+.kv-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(174, 180, 214, 0.1);
+  font-size: 14px;
+}
+
+.kv-row:last-child {
+  border-bottom: none;
+}
+
+.kv dt {
+  color: var(--mist);
+}
+
+.kv dd {
+  margin: 0;
+  color: var(--paper);
+  text-align: right;
+}
+
+.kv-warn {
+  color: var(--horizon) !important;
+}
+
+.diag-actions {
+  margin-top: 10px;
+}
+
+.diag-subtitle {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ray);
+  margin: 16px 0 8px;
+}
+
+.diag-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.diag-events li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(174, 180, 214, 0.1);
+  font-size: 13.5px;
+  color: var(--paper);
+}
+
+.diag-events li:last-child {
+  border-bottom: none;
+}
+
+.diag-when {
+  font-size: 12px;
+  color: var(--mist);
+}
+
+.diag-detail {
+  font-size: 12px;
+  color: var(--mist);
+  word-break: break-word;
+}
