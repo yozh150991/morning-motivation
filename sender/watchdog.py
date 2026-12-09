@@ -17,7 +17,12 @@
 
 Лист надсилається один раз, коли проблема зʼявилась, і повторюється раз
 на добу, поки вона триває. Коли все відновилось — приходить короткий лист
-«знову працює».
+«знову працює» з ймовірною причиною.
+
+До кожного листа додається звіт із журналу пристрою (device_events, пише
+застосунок): останній відомий стан, скільки разів за 30 днів стирали
+сховище, свіжі події. Причину стирання видно лише після наступного
+відкриття застосунку — тому вона зʼявляється саме в листі «знову працює».
 
 Запуск:
   python watchdog.py            # перевірка; лист лише якщо є що сказати
@@ -185,6 +190,112 @@ def check(now):
     return problems, summary
 
 
+# ── Журнал пристрою (device_events, пише застосунок) ────────
+
+EVENT_LABEL = {
+    "storage_reset": "Сховище стерто — PIN запитано знову",
+    "resubscribed": "Підписки не було — застосунок створив нову",
+    "resubscribe_failed": "Застосунок не зміг відновити підписку",
+    "sw_resubscribed": "Браузер замінив підписку — оновлено",
+    "sw_resubscribe_failed": "Браузер замінив підписку — оновити не вдалося",
+    "state": "Стан пристрою",
+}
+
+MODE_LABEL = {
+    "standalone": "встановлений застосунок",
+    "fullscreen": "встановлений застосунок",
+    "minimal-ui": "встановлений застосунок",
+    "browser": "вкладка браузера",
+}
+
+
+def fetch_events(limit=40):
+    """Останні події пристрою або None, якщо журнал недоступний.
+
+    Журнал допоміжний: його відсутність не робить базу «недоступною»."""
+    try:
+        rows = fetch(
+            "device_events",
+            {"select": "created_at,kind,details", "order": "created_at.desc", "limit": str(limit)},
+        )
+        for r in rows:
+            r["created"] = parse_ts(r["created_at"])
+        return rows
+    except Exception:
+        return None
+
+
+def describe_details(d):
+    parts = []
+    if d.get("browser"):
+        parts.append(d["browser"])
+    if d.get("displayMode"):
+        parts.append(MODE_LABEL.get(d["displayMode"], d["displayMode"]))
+    if d.get("persisted") is True:
+        parts.append("сховище постійне")
+    elif d.get("persisted") is False:
+        parts.append("сховище НЕ постійне")
+    if d.get("permission") and d["permission"] != "granted":
+        parts.append(f"дозвіл сповіщень: {d['permission']}")
+    if d.get("subscribed") is True:
+        parts.append("підписка є")
+    elif d.get("subscribed") is False:
+        parts.append("підписки немає")
+    if d.get("error"):
+        parts.append(f"помилка: {d['error']}")
+    return " · ".join(parts)
+
+
+def describe_event(e):
+    label = EVENT_LABEL.get(e["kind"], e["kind"])
+    details = describe_details(e.get("details") or {})
+    return f"{fmt(e['created'])} — {label}" + (f" ({details})" if details else "")
+
+
+def likely_cause(events):
+    """Пояснення за подіями з початку проблеми (найновіші — першими)."""
+    kinds = {e["kind"] for e in events}
+    if "storage_reset" in kinds:
+        reset = next(e for e in events if e["kind"] == "storage_reset")
+        d = reset.get("details") or {}
+        text = "Chrome стер дані сайту — разом із ними зникла підписка."
+        if d.get("persisted") is False:
+            text += " Сховище не було постійним — у застосунку: Налаштування → Діагностика → «Попросити постійне сховище»."
+        if d.get("browser") and not d["browser"].startswith("Chrome"):
+            text += f" Увага: застосунок відкрито в іншому браузері ({d['browser']}) — у нього окреме сховище."
+        return text
+    if "sw_resubscribe_failed" in kinds or "resubscribe_failed" in kinds:
+        return "Браузер відкликав підписку, а автоматично оновити її не вдалося."
+    if "resubscribed" in kinds:
+        return "Підписка зникла, хоча дані сайту цілі — браузер відкликав її сам."
+    return None
+
+
+def device_report(events, now, since=None):
+    """Рядки для листа: останній відомий стан, частота стирань, свіжі події."""
+    if events is None:
+        return ["Журнал пристрою недоступний."]
+    lines = []
+    last_state = next((e for e in events if e["kind"] == "state"), None)
+    if last_state:
+        lines.append(
+            f"Останній відомий стан пристрою ({fmt(last_state['created'])}): "
+            f"{describe_details(last_state.get('details') or {})}"
+        )
+    resets = [e for e in events if e["kind"] == "storage_reset" and e["created"] >= now - timedelta(days=30)]
+    line = f"Стирань сховища за 30 днів: {len(resets)}"
+    if resets:
+        line += f" (останнє {fmt(resets[0]['created'])})"
+    lines.append(line)
+
+    window_start = since or now - timedelta(days=7)
+    recent = [e for e in events if e["created"] >= window_start and e["kind"] != "state"][:8]
+    if recent:
+        lines.append("Події пристрою " + ("з початку проблеми:" if since else "за тиждень:"))
+        lines += [f"  • {describe_event(e)}" for e in recent]
+    return lines
+
+
 # ── Стан між запусками ──────────────────────────────────────
 
 def load_state():
@@ -276,29 +387,42 @@ def main():
     if args.status:
         for _, text in problems:
             print("\n" + text)
+        print("\n" + "\n".join(device_report(fetch_events(), now)))
         return
 
     previous = state.get("active") or []
     last_alert = parse_ts(state.get("last_alert"))
+    since = parse_ts(state.get("since"))
 
     if problems:
+        if not previous or since is None:
+            since = now
+            state["since"] = now.isoformat()
         is_new = not set(codes) <= set(previous)
         is_due = last_alert is None or now - last_alert >= timedelta(hours=REPEAT_HOURS)
         if is_new or is_due:
             body = "\n\n".join(text for _, text in problems)
             body += "\n\n— — —\n" + "\n".join(summary)
+            body += "\n\n" + "\n".join(device_report(fetch_events(), now))
             if not is_new:
-                body += "\n\n(Нагадування: проблема триває.)"
+                body += f"\n\n(Нагадування: проблема триває з {fmt(since)}.)"
             send_email("Ранкова мотивація: сповіщення не доходять", body)
             state["last_alert"] = now.isoformat()
         state["active"] = codes
     elif previous:
-        send_email(
-            "Ранкова мотивація: знову працює",
-            "Проблему усунено.\n\n" + "\n".join(summary),
-        )
+        events = fetch_events()
+        body = "Проблему усунено."
+        if since:
+            body += f" Тривала з {fmt(since)} до {fmt(now)}."
+            cause = likely_cause([e for e in events or [] if e["created"] >= since])
+            if cause:
+                body += f"\n\nЙмовірна причина: {cause}"
+        body += "\n\n" + "\n".join(summary)
+        body += "\n\n" + "\n".join(device_report(events, now, since))
+        send_email("Ранкова мотивація: знову працює", body)
         state["active"] = []
         state["last_alert"] = None
+        state["since"] = None
 
     save_state(state)
 

@@ -49,6 +49,8 @@ supabase/schema.sql         таблиці + RLS (anon = повний досту
 supabase/migration_device_events.sql  журнал діагностики (вже застосовано в проєкті Motivation)
 sender/
   send_morning.py           уся серверна логіка (див. «Ключові потоки»)
+  watchdog.py               сторож: щогодини перевіряє підписки/прочитання/свіжість добірок, пише лист (SMTP); до листів додає звіт із device_events
+  morning-watchdog.service/.timer  systemd; OnCalendar=*-*-* *:50:00
   requirements.txt          pywebpush, requests
   .env.example              SUPABASE_URL, SUPABASE_SERVICE_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT
   morning-push.service/.timer  systemd; OnCalendar=*-*-* 08:00:00 Europe/Warsaw, Persistent=true
@@ -101,6 +103,7 @@ sender/
 - **Додати отримувача**: нічого — людина відкриває URL, вводить PIN, вмикає сповіщення.
 - **Змінити кількість цитат**: `QUOTES_PER_MORNING` у `send_morning.py`.
 - **Нове поле цитати**: `schema.sql` (міграція) → `Quotes.jsx` (форма/список) → `pick_quotes()` (select + payload) → `sw.js` (рендер body) → `Today.jsx`/`History.jsx`.
+- **Сповіщення зникли**: лист від сторожа; `python watchdog.py --status` на ВМ; у застосунку Налаштування → «Діагностика»; таблиця `device_events`.
 - **Діагностика**: `journalctl -u morning-push.service`, `systemctl list-timers morning-push.timer`, `python send_morning.py --dry-run | --test`.
 
 ## Команди
